@@ -2,6 +2,32 @@ import { http, HttpResponse } from "msw";
 import { db, state } from "./db";
 
 export const handlers = [
+  // POST https://api.github.com/repos/test-org/inactive-repo/pulls
+  http.post("https://api.github.com/repos/:owner/:repo/pulls", ({ params: { owner, repo } }) => {
+    const prId = db.pulls.count() + 1;
+    db.pulls.create({
+      id: prId,
+      number: prId,
+      owner: owner as string,
+      repo: repo as string,
+      state: "open",
+      head: "development",
+    });
+
+    return HttpResponse.json({
+      id: prId,
+      number: prId,
+      state: "open",
+      head: { ref: "development" },
+    });
+  }),
+  // GET https://api.github.com/user
+  http.get("https://api.github.com/user", () => {
+    return HttpResponse.json({
+      login: "ubq",
+      id: 1,
+    });
+  }),
   // GitHub App authentication endpoints
   http.post("https://api.github.com/app/installations/:installation_id/access_tokens", () => {
     return HttpResponse.json({

@@ -1,4 +1,13 @@
-import { createAppClient, authenticateOrganization, listOrgRepos, getDevelopmentBranch, mergeDevIntoMain, Octokit } from "./github";
+import {
+  createAppClient,
+  authenticateOrganization,
+  listOrgRepos,
+  getDevelopmentBranch,
+  mergeDevIntoMain,
+  Octokit,
+  openPullRequest,
+  createMainBranch,
+} from "./github";
 import { forkSafetyGuard } from "./guards";
 import { firstValidTimestamp } from "./utils";
 import { AutoMergeOptions, AutoMergeResult, MergeOutcome } from "./types";
@@ -64,6 +73,14 @@ async function processOrganization(
   } catch (error) {
     console.error(`[Auto-Merge] Authentication failed for ${org}:`, error instanceof Error ? error.message : String(error));
     return { outcomes, errors: errors + 1, aborted: false };
+  }
+
+  const whoAmI = await octokit.rest.users.getAuthenticated();
+  console.log(`[Auto-Merge] Authenticated as ${whoAmI.data.login} for org: ${org}`);
+
+  if (!whoAmI.data.login.includes("ubq")) {
+    console.error(`[Auto-Merge] Aborting: Authenticated user ${whoAmI.data.login} does not appear to be a Ubiquity bot account.`);
+    return { outcomes, errors: errors + 1, aborted: true };
   }
 
   // Get all repositories
@@ -208,8 +225,14 @@ async function attemptMerge(
 
   try {
     const result = await mergeDevIntoMain(octokit, org, repoName, inactivityDays);
-    return handleMergeResult(result, org, repoName, fullRepoName);
+    return await handleMergeResult(octokit, result, org, repoName, fullRepoName);
   } catch (error) {
+    if (error instanceof Error && error.message.includes("Base does not exist")) {
+      // Main branch does not exist, likely inside a fork/QA-organization - create it and retry
+      await createMainBranch(octokit, org, repoName);
+      console.log(`[Auto-Merge] Created main branch for ${fullRepoName}, retrying merge...`);
+      return await attemptMerge(octokit, org, repoName, fullRepoName, daysSinceLastCommit, inactivityDays);
+    }
     console.error(`[Auto-Merge] Merge failed for ${fullRepoName}:`, error instanceof Error ? error.message : String(error));
     return { error: true };
   }
@@ -218,7 +241,13 @@ async function attemptMerge(
 /**
  * Handle the result of a merge attempt
  */
-function handleMergeResult(result: { status: number; sha?: string }, org: string, repoName: string, fullRepoName: string): { outcome: MergeOutcome } {
+async function handleMergeResult(
+  octokit: Octokit,
+  result: { status: number; sha?: string },
+  org: string,
+  repoName: string,
+  fullRepoName: string
+): Promise<{ outcome: MergeOutcome }> {
   if (result.status === 201) {
     console.log(`[Auto-Merge] ✓ Merged ${fullRepoName} (SHA: ${result.sha})`);
     return { outcome: { status: "merged", org, repo: repoName, sha: result.sha ?? "unknown" } };
@@ -227,6 +256,7 @@ function handleMergeResult(result: { status: number; sha?: string }, org: string
     return { outcome: { status: "up-to-date", org, repo: repoName } };
   } else if (result.status === 409) {
     console.log(`[Auto-Merge] ✗ Merge conflict in ${fullRepoName}`);
+    await openPullRequest(octokit, org, repoName);
     return { outcome: { status: "conflict", org, repo: repoName } };
   }
 

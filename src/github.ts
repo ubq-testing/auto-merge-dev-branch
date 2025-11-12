@@ -104,3 +104,35 @@ export async function mergeDevIntoMain(
     throw e;
   }
 }
+
+export async function createMainBranch(octokit: Octokit, org: string, repoName: string): Promise<void> {
+  try {
+    await octokit.rest.repos.getBranch({ owner: org, repo: repoName, branch: "main" });
+  } catch {
+    // Main branch does not exist, create it from development
+    // required for QA
+    const devBranch = await octokit.rest.repos.getBranch({ owner: org, repo: repoName, branch: "development" });
+    const devSha = devBranch.data.commit.sha;
+
+    await octokit.rest.git.createRef({
+      owner: org,
+      repo: repoName,
+      ref: "refs/heads/main",
+      sha: devSha,
+    });
+
+    console.log(`[Auto-Merge] Created main branch for ${org}/${repoName} from development`);
+  }
+}
+
+export async function openPullRequest(octokit: Octokit, org: string, repoName: string): Promise<void> {
+  await octokit.rest.pulls.create({
+    owner: org,
+    repo: repoName,
+    title: "Merge development into main",
+    head: "development",
+    base: "main",
+    body: "Automated PR to merge development into main branch.",
+  });
+  console.log(`[Auto-Merge] Opened pull request for ${org}/${repoName} to merge development into main`);
+}
