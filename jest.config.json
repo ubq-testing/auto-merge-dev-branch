@@ -1,10 +1,15 @@
 {
-  "preset": "ts-jest",
   "testEnvironment": "node",
   "roots": ["./tests"],
+  "setupFilesAfterEnv": ["./tests/setup.ts"],
   "coveragePathIgnorePatterns": ["node_modules", "mocks"],
   "collectCoverage": true,
   "coverageReporters": ["json", "lcov", "text", "clover", "json-summary"],
   "reporters": ["default", "jest-junit", "jest-md-dashboard"],
-  "coverageDirectory": "coverage"
+  "coverageDirectory": "coverage",
+  "transformIgnorePatterns": [],
+  "transform": {
+    "^.+\\.[jt]s$": ["@swc/jest"]
+  },
+  "moduleFileExtensions": ["ts", "js", "json"]
 }
