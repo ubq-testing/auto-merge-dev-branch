@@ -75,14 +75,6 @@ async function processOrganization(
     return { outcomes, errors: errors + 1, aborted: false };
   }
 
-  const whoAmI = await octokit.rest.users.getAuthenticated();
-  console.log(`[Auto-Merge] Authenticated as ${whoAmI.data.login} for org: ${org}`);
-
-  if (!whoAmI.data.login.includes("ubq")) {
-    console.error(`[Auto-Merge] Aborting: Authenticated user ${whoAmI.data.login} does not appear to be a Ubiquity bot account.`);
-    return { outcomes, errors: errors + 1, aborted: true };
-  }
-
   // Get all repositories
   const repos = await fetchRepositories(octokit, org);
   if (!repos) {
